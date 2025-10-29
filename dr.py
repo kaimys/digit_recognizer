@@ -9,6 +9,7 @@ import argparse
 
 # https://www.kaggle.com/competitions/digit-recognizer
 
+command = None
 device = None
 model = None
 csv_path = None
@@ -37,10 +38,10 @@ class DigitDataset(Dataset):
             transforms.ToTensor()
         ])
         # Normalize features by dividing by 256
-        if 'label' in self.data.columns:
-            self.data.iloc[:, 1:] = self.data.iloc[:, 1:] / 256.0
-        else:
-            self.data = self.data / 256.0
+        #if 'label' in self.data.columns:
+        #    self.data.iloc[:, 1:] = self.data.iloc[:, 1:] / 256.0
+        #else:
+            #self.data = self.data / 256.0
 
     def __len__(self):
         return len(self.data)
@@ -53,14 +54,14 @@ class DigitDataset(Dataset):
         else:
             label = -1  # Dummy label for test data
             image = row
-        if False:
+        if command == "train":
             image = image.reshape(28, 28).astype(np.uint8)
             image = transforms.ToPILImage()(image)
             image = self.transform(image)
             image = image[0].numpy().reshape(-1, 28*28)[0]
-            image = torch.tensor(image, dtype=torch.float32)
         else:
-            image = torch.tensor(image, dtype=torch.float32)
+            image = image / 256.0
+        image = torch.tensor(image, dtype=torch.float32)
         return image, label
 
 def train():
@@ -112,6 +113,7 @@ def submit(submission_csv_path):
     predicted_labels = []
     with torch.no_grad():   
         for images, _ in dataloader:
+            images = images.to(device)
             outputs = model(images)
             predicted = torch.argmax(outputs, dim=1)
             predicted_labels.append(predicted.item())
@@ -131,6 +133,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", type=str)
     parser.add_argument("csv_path", type=str)
     args = parser.parse_args()
+    command = args.command
     csv_path = args.csv_path
     epochs = args.epochs
     batch_size = args.batch_size
@@ -142,7 +145,7 @@ if __name__ == "__main__":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DigitRecognizer(hidden_size=args.hidden_size).to(device)
 
-    if args.command == "train":
+    if command == "train":
         loss_graph = train()
         torch.save(model.state_dict(), "models/digit_recognizer.pth")
         # Plot loss graph
@@ -152,10 +155,10 @@ if __name__ == "__main__":
         plt.ylabel("Loss")
         plt.title("Training Loss")
         plt.savefig("models/loss_graph.png")
-    elif args.command == "eval":
+    elif command == "eval":
         model.load_state_dict(torch.load("models/digit_recognizer.pth"))
         eval()
-    elif args.command == "submit":
+    elif command == "submit":
         model.load_state_dict(torch.load("models/digit_recognizer.pth"))
         submit("data/submission.csv")
 
