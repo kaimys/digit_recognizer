@@ -17,36 +17,56 @@ epochs = None
 batch_size = None
 learning_rate = None
 data_augment = True
+model_path = "models/digit_recognizer.pth"
 
 class DigitRecognizer(torch.nn.Module):
-    def __init__(self, hidden_size):
+    def __init__(self, network):
         super().__init__()
-        if len(hidden_size) == 1:
+        if network == "cnn":
             self.layers = torch.nn.Sequential(
-                torch.nn.Linear(784 , hidden_size),
+                torch.nn.Unflatten(1, (1, 28, 28)),
+                torch.nn.Conv2d(1, 32, kernel_size=3, stride=1, padding=1),
                 torch.nn.ReLU(),
-                torch.nn.Linear(hidden_size, 10)
+                torch.nn.MaxPool2d(kernel_size=2, stride=2),
+                torch.nn.Conv2d(32, 64, kernel_size=3, stride=1, padding=1),
+                torch.nn.ReLU(),
+                torch.nn.MaxPool2d(kernel_size=2, stride=2),
+                torch.nn.Flatten(),
+                torch.nn.Linear(64 * 7 * 7, 128),
+                torch.nn.ReLU(),
+                torch.nn.Linear(128, 10)
             )
-        elif len(hidden_size) == 2:
-            self.layers = torch.nn.Sequential(
-                torch.nn.Linear(784 , hidden_size[0]),
-                torch.nn.ReLU(),
-                torch.nn.Linear(hidden_size[0], hidden_size[1]),
-                torch.nn.ReLU(),
-                torch.nn.Linear(hidden_size[1], 10)
-            )
-        elif len(hidden_size) == 3:
-            self.layers = torch.nn.Sequential(
-                torch.nn.Linear(784 , hidden_size[0]),
-                torch.nn.ReLU(),
-                torch.nn.Linear(hidden_size[0], hidden_size[1]),
-                torch.nn.ReLU(),
-                torch.nn.Linear(hidden_size[1], hidden_size[2]),
-                torch.nn.ReLU(),
-                torch.nn.Linear(hidden_size[2], 10)
-            )
+        elif network == "capsnet":
+            # Placeholder for CapsNet architecture
+            raise NotImplementedError("CapsNet architecture is not implemented yet.")
         else:
-            raise ValueError("hidden_size must be of length 1, 2, or 3")
+            network = [int(size) for size in args.network.split(',')]
+            if len(network) == 1:
+                self.layers = torch.nn.Sequential(
+                    torch.nn.Linear(784 , network),
+                    torch.nn.ReLU(),
+                    torch.nn.Linear(network, 10)
+                )
+            elif len(network) == 2:
+                self.layers = torch.nn.Sequential(
+                    torch.nn.Linear(784 , network[0]),
+                    torch.nn.ReLU(),
+                    torch.nn.Linear(network[0], network[1]),
+                    torch.nn.ReLU(),
+                    torch.nn.Linear(network[1], 10)
+                )
+            elif len(network) == 3:
+                self.layers = torch.nn.Sequential(
+                    torch.nn.Linear(784 , network[0]),
+                    torch.nn.ReLU(),
+                    torch.nn.Linear(network[0], network[1]),
+                    torch.nn.ReLU(),
+                    torch.nn.Linear(network[1], network[2]),
+                    torch.nn.ReLU(),
+                    torch.nn.Linear(network[2], 10)
+                )
+            else:
+                raise ValueError("network must be of length 1, 2, or 3")
 
     def forward(self, x):
         logits = self.layers(x)
@@ -59,11 +79,6 @@ class DigitDataset(Dataset):
             transforms.RandomRotation(15),
             transforms.ToTensor()
         ])
-        # Normalize features by dividing by 256
-        #if 'label' in self.data.columns:
-        #    self.data.iloc[:, 1:] = self.data.iloc[:, 1:] / 256.0
-        #else:
-            #self.data = self.data / 256.0
 
     def __len__(self):
         return len(self.data)
@@ -76,6 +91,7 @@ class DigitDataset(Dataset):
         else:
             label = -1  # Dummy label for test data
             image = row
+
         if command == "train" and data_augment:
             image = image.reshape(28, 28).astype(np.uint8)
             image = transforms.ToPILImage()(image)
@@ -83,6 +99,7 @@ class DigitDataset(Dataset):
             image = image[0].numpy().reshape(-1, 28*28)[0]
         else:
             image = image / 256.0
+        
         image = torch.tensor(image, dtype=torch.float32)
         return image, label
 
@@ -147,33 +164,43 @@ def submit(submission_csv_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", type=str, choices=["train", "eval", "submit"])
-    parser.add_argument("--hidden_size", type=str, default="64")
-    parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--batch_size", type=int, default=5)
-    parser.add_argument("--learning_rate", type=float, default=0.01)
-    parser.add_argument("--data_augment", action="store_true")
-    parser.add_argument("--device", type=str)
-    parser.add_argument("csv_path", type=str)
+    parser.add_argument("command", type=str, choices=["train", "eval", "submit"], 
+                        help="Command to execute: train, eval, or submit")
+    parser.add_argument("--network", type=str, default="64",
+                        help="Comma-separated sizes of hidden layers, e.g., '64' or '186,44' or just 'cnn' for convolutional network")
+    parser.add_argument("--epochs", type=int, default=150, 
+                        help="Number of training epochs")
+    parser.add_argument("--batch_size", type=int, default=60, 
+                        help="Batch size for training")
+    parser.add_argument("--learning_rate", type=float, default=0.2,
+                        help="Learning rate for optimizer")
+    parser.add_argument("--data_augment", action="store_true", 
+                        help="Enable data augmentation")
+    parser.add_argument("--device", type=str, choices=["cpu", "cuda"], default=None, 
+                        help="Device to use for training. Defaults to cuda if available")
+    parser.add_argument("--model_path", type=str, default="models/digit_recognizer.pth",
+                        help="Path to save or load the model")
+    parser.add_argument("csv_path", type=str, 
+                        help="Path to the CSV file for training or evaluation")
     args = parser.parse_args()
 
     command = args.command
     csv_path = args.csv_path
-    hidden_size = [int(size) for size in args.hidden_size.split(',')]
     epochs = args.epochs
     batch_size = args.batch_size
     learning_rate = args.learning_rate
     data_augment = args.data_augment
+    model_path = args.model_path
     torch.manual_seed(42)
     if args.device:
         device = torch.device(args.device)
     else:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = DigitRecognizer(hidden_size=hidden_size).to(device)
+    model = DigitRecognizer(network=args.network).to(device)
 
     if command == "train":
         loss_graph = train()
-        torch.save(model.state_dict(), "models/digit_recognizer.pth")
+        torch.save(model.state_dict(), model_path)
         # Plot loss graph
         plt.plot(*zip(*loss_graph))
         plt.yscale('log', base=10)
@@ -182,9 +209,9 @@ if __name__ == "__main__":
         plt.title("Training Loss")
         plt.savefig("models/loss_graph.png")
     elif command == "eval":
-        model.load_state_dict(torch.load("models/digit_recognizer.pth"))
+        model.load_state_dict(torch.load(model_path))
         eval()
     elif command == "submit":
-        model.load_state_dict(torch.load("models/digit_recognizer.pth"))
+        model.load_state_dict(torch.load(model_path))
         submit("data/submission.csv")
 

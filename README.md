@@ -1,147 +1,139 @@
-# Read Me
+# Digit Recognizer
 
-_Using MNIST standard handwritten numeral data samples, after pre-processing them, they are divided into training and test sets, and the AlexNet model is trained and tested on the collected handwritten brush numeral samples and the accuracy of the obtained numerals recognition reaches 98.92%._
+**As Kaggle describes it:**
+
+> MNIST ("Modified National Institute of Standards and Technology") is the de facto “hello world” dataset of computer vision. Since its release in 1999, this classic dataset of handwritten images has served as the basis for benchmarking classification algorithms. As new machine learning techniques emerge, MNIST remains a reliable resource for researchers and learners alike.
+
+For me, it was an opportunity to learn about PyTorch using real data and experiment with different network layouts. Surprisingly, you can achieve an accuracy of 97.675% with just one hidden layer of 64 neurons. Adding an extra layer (186 and 44 neurons) only improves the accuracy slightly to 97.853%, but with a third layer, the accuracy actually drops again. The standard approach is to use convolutional neural networks (CNNs), which achieved an accuracy of Score: 99,2%, comparable with the latest papers on this topic.
 
 [Kaggle Competition](https://www.kaggle.com/competitions/digit-recognizer)
 
+## Research
+
+_The result obtained by CapsNet is an accuracy rate of **99.75%**, and it is the best result published so far. Another inspiring result is that CapsNet only needs a small amount of data to get the excellent performance._  
+[Assessing Four Neural Networks on Handwritten Digit Recognition Dataset (MNIST)](https://arxiv.org/pdf/1811.08278)
+
+[Example notebook](https://www.kaggle.com/code/abhigupta4981/capsule-net-for-mnist-using-pytorch) with a CapsNet implementation and an accuracy of 98.885%
+
+_Our hybrid model, which uses CNNs for feature extraction and Support Vector Machines (SVMs) for classification, achieves an accuracy of **99.30%**._  
+[Handwritten Digit Recognition: An Ensemble-Based Approach for Superior Performance ](https://arxiv.org/pdf/2503.06104)
+
+_Using MNIST standard handwritten numeral data samples, after pre-processing them, they are divided into training and test sets, and the AlexNet model is trained and tested on the collected handwritten brush numeral samples and the accuracy of the obtained numerals recognition reaches **98.92%**._  
+[AlexNet-based digital recognition system for handwritten brushes](https://dl.acm.org/doi/10.1145/3558819.3565134)
+
+_Finally the overall evaluated performance our model based performance metrics comparing the others fundamental algorithms are shown in the Table 1.
+where the accuracy and Recall of the models between the range of 74.8% to 97.8% and the F1-score and Precision of the models between the range of 74.7%
+to 97.8%. But in our model accuracy is **98.9%**, Recall is 99.7%, F1-score is 99.9% and Precision is 99.3%._  
+[MNIST Handwritten Digit Recognition Using a Deep Learning-based Modified Dual Input Convolutional Neural Network (DICNN) Model](https://www.researchgate.net/publication/379839626_MNIST_Handwritten_Digit_Recognition_Using_a_Deep_Learning-based_Modified_Dual_Input_Convolutional_Neural_Network_DICNN_Model)
+
+## Usage
+
+The script allows to experiment with different network layouts and the hyper parameters. It also supports CUDA and data augmentation with [torchvision.transforms](https://docs.pytorch.org/vision/main/auto_examples/transforms/plot_transforms_illustrations.html).
+
 ```
-usage: dr.py [-h] [--hidden_size HIDDEN_SIZE] [--epochs EPOCHS] [--batch_size BATCH_SIZE]
-             [--learning_rate LEARNING_RATE] [--device DEVICE]
+usage: dr.py [-h] [--network NETWORK] [--epochs EPOCHS] [--batch_size BATCH_SIZE] [--learning_rate LEARNING_RATE]
+             [--data_augment] [--device {cpu,cuda}] [--model_path MODEL_PATH]
              {train,eval,submit} csv_path
 
 positional arguments:
-  {train,eval,submit}
-  csv_path
+  {train,eval,submit}   Command to execute: train, eval, or submit
+  csv_path              Path to the CSV file for training or evaluation
 
 options:
   -h, --help            show this help message and exit
-  --hidden_size HIDDEN_SIZE
-  --epochs EPOCHS
+  --network NETWORK     Comma-separated sizes of hidden layers, e.g., '64' or '186,44' or just 'cnn' for convolutional
+                        network
+  --epochs EPOCHS       Number of training epochs
   --batch_size BATCH_SIZE
+                        Batch size for training
   --learning_rate LEARNING_RATE
-  --device DEVICE
+                        Learning rate for optimizer
+  --data_augment        Enable data augmentation
+  --device {cpu,cuda}   Device to use for training. Defaults to cuda if available
+  --model_path MODEL_PATH
+                        Path to save or load the model
 ```
 
-## Neural Network
+## One Hidden Layer
 
-1. Setup 1  
-   There is one hidden layer with 64 neurons. So all layers are 784, 64, 10.
-
-2. Setup 2  
-   With one additional hidden layer: 784, 186, 44, 10
-
-## First Results
+This is the simplest leayout with only one hidden layer and 64 neurons. I splittet the originial training set into a dev set (80%) and an eval set (20%) to evaluate models internally.
 
 ```
-py .\dr.py train --batch_size 100 --epochs 100 --learning_rate 0.3 .\data\train.csv
-Epoch 100/100, Loss: 0.0007816037104930729
-Score: 0.97235
-
-py .\dr.py train --batch_size 100 --epochs 100 --learning_rate 0.35 .\data\dev.csv
-Epoch 100/100, Loss: 0.0009711158408929155
-Accuracy: 96.88058102155019%
-
-py .\dr.py train --batch_size 100 --epochs 320 --learning_rate 0.25 .\data\dev.csv
-Epoch 100/320, Loss: 0.0011485072806407075
-Epoch 320/320, Loss: 0.0002411205531797477
-Accuracy: 97.36873437313966%
-Score: 0.97235
-
-py .\dr.py train --batch_size 100 --epochs 336 --learning_rate 0.35 .\data\dev.csv
-Epoch 100/336, Loss: 0.000682906238492761
-Epoch 336/336, Loss: 0.00014584148189648662
-Accuracy: 97.22586022145494%
-
-py .\dr.py train --batch_size 1000 --epochs 672 --learning_rate 0.35 .\data\train.csv
-Epoch 100/672, Loss: 0.030539081077135745
-
-py .\dr.py train --batch_size 100 --epochs 1000 --learning_rate 0.35 .\data\train.csv
-Epoch 100/1000, Loss: 0.0006137425853272102
-Epoch 320/1000, Loss: 0.0001399478993681398
-Epoch 336/1000, Loss: 0.0001320716167009821
-Epoch 1000/1000, Loss: 3.641342449056884e-05
-PS C:\Users\kai\Workspace\torch-test1> py .\dr.py eval .\data\train.csv
-Accuracy: 100.0%
-Score: 0.97292
-```
-
-## With CUDA
-
-```
-py .\dr.py train --batch_size 100 --epochs 100 --learning_rate 0.35 .\data\dev.csv
-Epoch 100/100, Loss: 0.00280857442604248
-Accuracy: 95.07084176687701%
-```
-
-![](models/loss_graph-cuda.png)
-
-## With Data Aumentation
-
-```
-py .\dr.py train --batch_size 100 --epochs 100 --learning_rate 0.35 .\data\dev.csv
-Epoch 100/100, Loss: 0.08618947811623709
-Accuracy: 94.5945945945946%
-```
-
-![](models/loss_graph-aumentation.png)
-
-## Lower Learning Rate
-
-```
-py .\dr.py train --batch_size 60 --epochs 100 --learning_rate 0.2 .\data\dev.csv
+py .\dr.py train --network 64 --batch_size 60 --epochs 100 --learning_rate 0.2 .\data\dev.csv
 Epoch 100/100, Loss: 0.027590968853259883
+py .\dr.py eval .\data\eval.csv
 Accuracy: 97.51160852482438%
-Score: 0.97492
+Kaggle Score: 0.97492
 ```
 
-![](models/loss_graph-lr02.png)
+![](graphs/loss_graph-lr02.png)
+
+This was quite a good result, so do a run on the full training set and enable data augmentation.
 
 ```
-py .\dr.py train --batch_size 60 --epochs 400 --learning_rate 0.2 .\data\train.csv
+py .\dr.py train --network 64 --batch_size 60 --epochs 400 --learning_rate 0.2 --data_augment .\data\train.csv
 Epoch 100/400, Loss: 0.02388781671997484
 Epoch 400/400, Loss: 0.009229173346276898
 py .\dr.py eval .\data\train.csv
 Accuracy: 99.93333333333334%
-Score: 0.97675
+Kaggle Score: 0.97675
 ```
 
-![](models/loss_graph-lr02-augmented-400e.png)
+![](graphs/loss_graph-lr02-augmented-400e.png)
 
 ## Two hidden Layers
 
 ```
-py .\dr.py train --hidden_size 283,43 --batch_size 60 --epochs 100 --learning_rate 0.2 .\data\dev.csv
+py .\dr.py train --network 283,43 --batch_size 60 --epochs 100 --learning_rate 0.2 .\data\dev.csv
 Epoch 100/100, Loss: 7.713268837303242e-05
-py .\dr.py eval --hidden_size 283,43 .\data\eval.csv
+py .\dr.py eval --network 283,43 .\data\eval.csv
 Accuracy: 97.85688772472913%
 ```
 
-![](models/loss_graph-283-43.png)
+![](graphs/loss_graph-283-43.png)
 
 ```
-py .\dr.py train --hidden_size 283,43 --batch_size 60 --epochs 200 --learning_rate 0.2 .\data\dev.csv
-Epoch 100/200, Loss: 7.7846252253621e-05
-Epoch 200/200, Loss: 3.343705575119797e-05
-py .\dr.py eval --hidden_size 283,43 .\data\eval.csv
-Accuracy: 97.73782593165853%
-```
-
-![](models/loss_graph-283-43-200e.png)
-
-```
-py .\dr.py train --hidden_size 283,43 --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\train.csv
+py .\dr.py train --network 283,43 --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\train.csv
 Epoch 100/150, Loss: 6.472342207469442e-05
 Epoch 150/150, Loss: 3.918153312305605e-05
+py .\dr.py eval --network 283,43 .\data\train.csv
+Accuracy: 100.0%
+Kaggle Score: 0.97853
 ```
+
+![](graphs/loss_graph-283-43-150e-lr02.png)
 
 ## Three Hidden Layers
 
 ```
-py .\dr.py train --hidden_size 263,89,30 --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\dev.csv
+py .\dr.py train --network 263,89,30 --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\dev.csv
 Epoch 100/150, Loss: 0.000310951989618578
 Epoch 150/150, Loss: 0.0001515323884687501
-py .\dr.py eval --hidden_size 263,89,30 .\data\eval.csv
+py .\dr.py eval --network 263,89,30 .\data\eval.csv
 Accuracy: 97.32110965591141%
 ```
 
-![](models/loss_graph-263-89-30.png)
+![](graphs/loss_graph-263-89-30.png)
+
+## Convolutional Neural Network
+
+```
+py .\dr.py train --network cnn --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\dev.csv
+Epoch 100/150, Loss: 1.165769253278625e-05
+Epoch 150/150, Loss: 7.156575124611475e-06
+py .\dr.py eval --network cnn .\data\eval.csv
+Accuracy: 98.77366353137278%
+```
+
+![](graphs/loss_graph-cnn.png)
+
+```
+py .\dr.py train --network cnn --batch_size 60 --epochs 200 --learning_rate 0.2 --data_augment .\data\train.csv
+Epoch 100/200, Loss: 0.0013513909553409878
+Epoch 200/200, Loss: 0.0011359801497333676
+py .\dr.py eval --network cnn .\data\train.csv
+Accuracy: 99.99761904761905%
+Kaggle Score: 0.99200
+```
+
+![](graphs/loss_graph-cnn-train-augmented-200e.png)
