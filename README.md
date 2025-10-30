@@ -54,14 +54,16 @@ options:
                         Path to save or load the model
 ```
 
-## One Hidden Layer
+## Training
+
+### One Hidden Layer
 
 This is the simplest leayout with only one hidden layer and 64 neurons. I splittet the originial training set into a dev set (80%) and an eval set (20%) to evaluate models internally.
 
 ```
-py .\dr.py train --network 64 --batch_size 60 --epochs 100 --learning_rate 0.2 .\data\dev.csv
+py ./dr.py train --network 64 --batch_size 60 --epochs 100 --learning_rate 0.2 ./data/dev.csv
 Epoch 100/100, Loss: 0.027590968853259883
-py .\dr.py eval .\data\eval.csv
+py ./dr.py eval ./data/eval.csv
 Accuracy: 97.51160852482438%
 Kaggle Score: 0.97492
 ```
@@ -71,69 +73,91 @@ Kaggle Score: 0.97492
 This was quite a good result, so do a run on the full training set and enable data augmentation.
 
 ```
-py .\dr.py train --network 64 --batch_size 60 --epochs 400 --learning_rate 0.2 --data_augment .\data\train.csv
+py ./dr.py train --network 64 --batch_size 60 --epochs 400 --learning_rate 0.2 --data_augment ./data/train.csv
 Epoch 100/400, Loss: 0.02388781671997484
 Epoch 400/400, Loss: 0.009229173346276898
-py .\dr.py eval .\data\train.csv
+py ./dr.py eval ./data/train.csv
 Accuracy: 99.93333333333334%
 Kaggle Score: 0.97675
 ```
 
 ![](graphs/loss_graph-lr02-augmented-400e.png)
 
-## Two hidden Layers
+### Two hidden Layers
 
 ```
-py .\dr.py train --network 283,43 --batch_size 60 --epochs 100 --learning_rate 0.2 .\data\dev.csv
+py ./dr.py train --network 283,43 --batch_size 60 --epochs 100 --learning_rate 0.2 ./data/dev.csv
 Epoch 100/100, Loss: 7.713268837303242e-05
-py .\dr.py eval --network 283,43 .\data\eval.csv
+py ./dr.py eval --network 283,43 ./data/eval.csv
 Accuracy: 97.85688772472913%
 ```
 
 ![](graphs/loss_graph-283-43.png)
 
 ```
-py .\dr.py train --network 283,43 --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\train.csv
+py ./dr.py train --network 283,43 --batch_size 60 --epochs 150 --learning_rate 0.2 ./data/train.csv
 Epoch 100/150, Loss: 6.472342207469442e-05
 Epoch 150/150, Loss: 3.918153312305605e-05
-py .\dr.py eval --network 283,43 .\data\train.csv
+py ./dr.py eval --network 283,43 ./data/train.csv
 Accuracy: 100.0%
 Kaggle Score: 0.97853
 ```
 
 ![](graphs/loss_graph-283-43-150e-lr02.png)
 
-## Three Hidden Layers
+### Three Hidden Layers
 
 ```
-py .\dr.py train --network 263,89,30 --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\dev.csv
+py ./dr.py train --network 263,89,30 --batch_size 60 --epochs 150 --learning_rate 0.2 ./data/dev.csv
 Epoch 100/150, Loss: 0.000310951989618578
 Epoch 150/150, Loss: 0.0001515323884687501
-py .\dr.py eval --network 263,89,30 .\data\eval.csv
+py ./dr.py eval --network 263,89,30 ./data/eval.csv
 Accuracy: 97.32110965591141%
 ```
 
 ![](graphs/loss_graph-263-89-30.png)
 
-## Convolutional Neural Network
+### Convolutional Neural Network
 
 ```
-py .\dr.py train --network cnn --batch_size 60 --epochs 150 --learning_rate 0.2 .\data\dev.csv
+py ./dr.py train --network cnn --batch_size 60 --epochs 150 --learning_rate 0.2 ./data/dev.csv
 Epoch 100/150, Loss: 1.165769253278625e-05
 Epoch 150/150, Loss: 7.156575124611475e-06
-py .\dr.py eval --network cnn .\data\eval.csv
+py ./dr.py eval --network cnn ./data/eval.csv
 Accuracy: 98.77366353137278%
 ```
 
 ![](graphs/loss_graph-cnn.png)
 
 ```
-py .\dr.py train --network cnn --batch_size 60 --epochs 200 --learning_rate 0.2 --data_augment .\data\train.csv
+py ./dr.py train --network cnn --batch_size 60 --epochs 200 --learning_rate 0.2 --data_augment ./data/train.csv
 Epoch 100/200, Loss: 0.0013513909553409878
 Epoch 200/200, Loss: 0.0011359801497333676
-py .\dr.py eval --network cnn .\data\train.csv
+py ./dr.py eval --network cnn ./data/train.csv
 Accuracy: 99.99761904761905%
 Kaggle Score: 0.99200
 ```
 
 ![](graphs/loss_graph-cnn-train-augmented-200e.png)
+
+## Evaluation
+
+The _eval_ command prints out the accuracy and generates useful diagrams, such as an overview of all incorrectly classified images, sorted by true value (T). The label shows the true value (T), the predicted value (P) and the probability of the prediction (the softmax of the ten output neurons). It also shows the image index in case you wish to exclude images from the training set. This could help to improve the quality of the training set.
+
+![](graphs/wrongly_classified_images.png)
+
+This diagram shows that "7" and "0" are the digits that are most often predicted incorrectly. The wrong predictions most often assign "8" and "9".
+
+![](graphs/wrong_cases_distribution.png)
+
+The confusion matrix shows which pairs of predictions occur most frequently.
+
+![](graphs/confusion_matrix.png)
+
+## Submission
+
+The _submit_ command creates the CSV file for Kaggle in the `data/submission.csv` folder.
+
+```
+py ./dr.py submit --network cnn ./data/test.csv
+```

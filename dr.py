@@ -1,3 +1,4 @@
+import math
 import torch
 from torch.utils.data import DataLoader, Dataset
 import torch.nn.functional as F
@@ -18,6 +19,7 @@ batch_size = None
 learning_rate = None
 data_augment = True
 model_path = "models/digit_recognizer.pth"
+report_df = None
 
 class DigitRecognizer(torch.nn.Module):
     def __init__(self, network):
@@ -76,7 +78,8 @@ class DigitDataset(Dataset):
     def __init__(self, csv_file):
         self.data = pd.read_csv(csv_file, dtype='float64')
         self.transform = transforms.Compose([
-            transforms.RandomRotation(15),
+            #transforms.RandomRotation(15),
+            transforms.RandomAffine(15, translate=(0.1, 0.1)),
             transforms.ToTensor()
         ])
 
@@ -128,20 +131,32 @@ def train():
     return loss_graph
 
 def eval():
-    global device, model, csv_path
+    global device, model, csv_path, report_df
     model.eval()
     dataset = DigitDataset(csv_path)
     dataloader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
     correct = 0
     total = 0
+    report_rows = []
     with torch.no_grad():
         for images, labels in dataloader:
             images, labels = images.to(device), labels.to(device)
             outputs = model(images)
-            predicted = torch.argmax(outputs, dim=1)
-            total += labels.size(0)
-            correct += (predicted == labels).sum().item()
-            #print(f"Predicted: {predicted.item()}, True: {labels.item()}")
+            predicted_indices = torch.topk(outputs, 10).indices[0].cpu().numpy()
+            predicted_values = torch.softmax(torch.topk(outputs, 10).values[0], dim=0).cpu().numpy()
+            total += 1
+            if predicted_indices[0] == labels:
+                correct += 1
+            report_rows.append({
+                "TrueLabel": labels.item(),
+                "Prediction1": predicted_indices[0],
+                "Prediction2": predicted_indices[1],  
+                "Prediction3": predicted_indices[2],
+                "Top1Prob": predicted_values[0],
+                "Top2Prob": predicted_values[1],
+                "Top3Prob": predicted_values[2]
+            })
+    report_df = pd.DataFrame(report_rows)
     print(f"Accuracy: {100 * correct / total}%")
 
 def submit(submission_csv_path):
@@ -206,11 +221,66 @@ if __name__ == "__main__":
         plt.yscale('log', base=10)
         plt.xlabel("Epoch")
         plt.ylabel("Loss")
-        plt.title("Training Loss")
-        plt.savefig("models/loss_graph.png")
     elif command == "eval":
         model.load_state_dict(torch.load(model_path))
+        report_df = pd.DataFrame()
         eval()
+        report_df.to_csv("data/eval_report.csv", index=False)
+
+        # Plot the confusion matrix
+        from sklearn.metrics import confusion_matrix
+        cm = confusion_matrix(report_df["TrueLabel"], report_df["Prediction1"], labels=range(10))
+        plt.figure(figsize=(10, 10))
+        plt.imshow(cm, interpolation='nearest', cmap=plt.cm.Blues)
+        plt.title("Confusion Matrix")
+        plt.colorbar()
+        tick_marks = np.arange(10)
+        plt.xticks(tick_marks, tick_marks)
+        plt.yticks(tick_marks, tick_marks)
+        # Add text annotations to each cell
+        for i in range(10):
+            for j in range(10):
+                plt.text(j, i, str(cm[i, j]), ha='center', va='center', color='red' if cm[i, j] > cm.max() / 2 else 'black')
+        plt.xlabel("Predicted Label")
+        plt.ylabel("True Label")
+        plt.savefig("graphs/confusion_matrix.png")
+
+        # Plot distribution of true vs predicted labels for wrong cases
+        wrong_cases = report_df[report_df["TrueLabel"] != report_df["Prediction1"]]
+        plt.figure(figsize=(10, 6))
+        plt.hist(wrong_cases["TrueLabel"], bins=np.arange(11)-0.5, alpha=0.7, label='True Labels', color='red')
+        plt.hist(wrong_cases["Prediction1"], bins=np.arange(11)-0.5, alpha=0.7, label='Predicted Labels', color='blue')
+        plt.xlabel("Digit")
+        plt.ylabel("Count")
+        plt.xticks(range(10))
+        plt.title("Distribution of True vs Predicted Labels for Wrong Cases")
+        plt.legend()
+        plt.savefig("graphs/wrong_cases_distribution.png")
+
+        # Show images of all wrong cases
+        wrong_cases = wrong_cases.sort_values(by=["TrueLabel", "Prediction1"])
+        n_cols = math.ceil(math.sqrt(16.0/9.0*len(wrong_cases)))
+        n_rows = math.ceil(len(wrong_cases) / n_cols)
+        fig_width = n_cols
+        fig_height = n_rows
+        #print(f"Displaying {len(wrong_cases)} wrong cases in a grid of {n_rows} rows and {n_cols} columns.")
+        #print(f"Figure size: {fig_width} x {fig_height}")
+        plt.figure(figsize=(fig_width, fig_height))
+        img_idx = 0
+        csv_df = pd.read_csv(csv_path, dtype='float64')
+        for index, row in wrong_cases.iterrows():
+            image_row = csv_df.iloc[index]
+            image = image_row[1:].to_numpy().reshape(28, 28).astype(np.uint8)
+            img_idx += 1
+            plt.subplot(n_rows, n_cols, img_idx)
+            plt.imshow(image, cmap='gray')
+            plt.axis('off')
+            plt.subplots_adjust(left=0.1, right=0.95, bottom=0.03, top=0.92, hspace=0.4, wspace=0.1)
+            plt.title(f"T:{int(row['TrueLabel'])}, P:{int(row['Prediction1'])}, {100.0*row['Top1Prob']:.1f}%\n{index}", fontsize=8)
+        plt.suptitle("Wrongly Classified Images", fontsize=16)
+        plt.tight_layout()
+        plt.savefig("graphs/wrongly_classified_images.png")
+
     elif command == "submit":
         model.load_state_dict(torch.load(model_path))
         submit("data/submission.csv")
