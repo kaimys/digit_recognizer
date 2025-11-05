@@ -5,6 +5,8 @@ import torch.nn.functional as F
 import torchvision.transforms as transforms
 import numpy as np
 from matplotlib import pyplot as plt
+from matplotlib.widgets import Button
+from sklearn.metrics import confusion_matrix
 import pandas as pd
 import argparse
 
@@ -20,6 +22,9 @@ learning_rate = None
 data_augment = True
 model_path = "models/digit_recognizer.pth"
 report_df = None
+split_ratio, eval_part = 1, 1
+ignore_list = set()
+sort_outliers = False
 
 class DigitRecognizer(torch.nn.Module):
     def __init__(self, network):
@@ -75,8 +80,26 @@ class DigitRecognizer(torch.nn.Module):
         return logits
 
 class DigitDataset(Dataset):
-    def __init__(self, csv_file):
+    def __init__(self, csv_file, training=True, split_ratio=1, eval_part=1):
+        global ignore_list, sort_outliers
+
         self.data = pd.read_csv(csv_file, dtype='float64')
+        if split_ratio > 1:
+            total_size = len(self.data)
+            part_size = total_size // split_ratio
+            start_idx = (eval_part - 1) * part_size
+            end_idx = eval_part * part_size if eval_part < split_ratio else total_size
+            if training:
+                # Exclude eval_part for training
+                self.data = pd.concat([
+                    self.data.iloc[:start_idx],
+                    self.data.iloc[end_idx:]
+                ]) #.reset_index(drop=True)
+                if sort_outliers:
+                    self.data = self.data[~self.data.index.isin(ignore_list)]
+            else:
+                # Use eval_part for this split
+                self.data = self.data.iloc[start_idx:end_idx] #.reset_index(drop=True)
         self.transform = transforms.Compose([
             #transforms.RandomRotation(15),
             transforms.RandomAffine(15, translate=(0.1, 0.1)),
@@ -107,9 +130,9 @@ class DigitDataset(Dataset):
         return image, label
 
 def train():
-    global device, model, csv_path, epochs, batch_size, learning_rate
-    dataset = DigitDataset(csv_path)
-    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True, num_workers=0, drop_last=False)
+    global device, model, csv_path, epochs, batch_size, learning_rate, split_ratio, eval_part
+    dataset = DigitDataset(csv_path, training=True, split_ratio=split_ratio, eval_part=eval_part)
+    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True, num_workers=0, drop_last=True)
 
     optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)
     loss_graph = []
@@ -133,7 +156,7 @@ def train():
 def eval():
     global device, model, csv_path, report_df
     model.eval()
-    dataset = DigitDataset(csv_path)
+    dataset = DigitDataset(csv_path, training=False, split_ratio=split_ratio, eval_part=eval_part)
     dataloader = DataLoader(dataset, batch_size=1, shuffle=False, num_workers=0)
     correct = 0
     total = 0
@@ -148,6 +171,7 @@ def eval():
             if predicted_indices[0] == labels:
                 correct += 1
             report_rows.append({
+                "ImageIndex": dataset.data.index[total - 1],
                 "TrueLabel": labels.item(),
                 "Prediction1": predicted_indices[0],
                 "Prediction2": predicted_indices[1],  
@@ -177,12 +201,30 @@ def submit(submission_csv_path):
     })
     submission_df.to_csv(submission_csv_path, index=False)
 
+def load_list_from_file(file_path):
+    try:
+        with open(file_path, "r") as f:
+            return set(int(line.strip()) for line in f if line.strip())
+    except FileNotFoundError:
+        return set()
+    
+def save_list_to_file(lst, file_path):
+    with open(file_path, "w") as f:
+        for item in lst:
+            f.write(f"{item}\n")
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("command", type=str, choices=["train", "eval", "submit"], 
                         help="Command to execute: train, eval, or submit")
+    parser.add_argument("csv_path", type=str, 
+                        help="Path to the CSV file for training or evaluation")
     parser.add_argument("--network", type=str, default="64",
                         help="Comma-separated sizes of hidden layers, e.g., '64' or '186,44' or just 'cnn' for convolutional network")
+    parser.add_argument("--model_path", type=str, default="models/digit_recognizer.pth",
+                        help="Path to save or load the model")
+    parser.add_argument("--device", type=str, choices=["cpu", "cuda"], default=None, 
+                        help="Device to use for training. Defaults to cuda if available")
     parser.add_argument("--epochs", type=int, default=150, 
                         help="Number of training epochs")
     parser.add_argument("--batch_size", type=int, default=60, 
@@ -191,12 +233,11 @@ if __name__ == "__main__":
                         help="Learning rate for optimizer")
     parser.add_argument("--data_augment", action="store_true", 
                         help="Enable data augmentation")
-    parser.add_argument("--device", type=str, choices=["cpu", "cuda"], default=None, 
-                        help="Device to use for training. Defaults to cuda if available")
-    parser.add_argument("--model_path", type=str, default="models/digit_recognizer.pth",
-                        help="Path to save or load the model")
-    parser.add_argument("csv_path", type=str, 
-                        help="Path to the CSV file for training or evaluation")
+    parser.add_argument("--split", type=str, default="1:1",
+                        help="Data split ratio for training and evaluation, e.g., '2:5' means split into 5 parts, use part 2 for " 
+                             "evaluation and the rest for training")
+    parser.add_argument("--sort_outliers", action="store_true",
+                        help="Manually sort out misclassified images after evaluation")
     args = parser.parse_args()
 
     command = args.command
@@ -206,12 +247,16 @@ if __name__ == "__main__":
     learning_rate = args.learning_rate
     data_augment = args.data_augment
     model_path = args.model_path
+    eval_part,split_ratio = map(int, args.split.split(':'))
+    sort_outliers = args.sort_outliers
     torch.manual_seed(42)
     if args.device:
         device = torch.device(args.device)
     else:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = DigitRecognizer(network=args.network).to(device)
+    # Load ignore_list from files if they exist
+    ignore_list = load_list_from_file("data/ignore_list.txt")
 
     if command == "train":
         loss_graph = train()
@@ -221,6 +266,9 @@ if __name__ == "__main__":
         plt.yscale('log', base=10)
         plt.xlabel("Epoch")
         plt.ylabel("Loss")
+        plt.title("Training Loss")
+        plt.savefig("models/training_loss.png")
+
     elif command == "eval":
         model.load_state_dict(torch.load(model_path))
         report_df = pd.DataFrame()
@@ -228,7 +276,6 @@ if __name__ == "__main__":
         report_df.to_csv("data/eval_report.csv", index=False)
 
         # Plot the confusion matrix
-        from sklearn.metrics import confusion_matrix
         cm = confusion_matrix(report_df["TrueLabel"], report_df["Prediction1"], labels=range(10))
         plt.figure(figsize=(10, 10))
         plt.imshow(cm, interpolation='nearest', cmap=plt.cm.Blues)
@@ -243,7 +290,8 @@ if __name__ == "__main__":
                 plt.text(j, i, str(cm[i, j]), ha='center', va='center', color='red' if cm[i, j] > cm.max() / 2 else 'black')
         plt.xlabel("Predicted Label")
         plt.ylabel("True Label")
-        plt.savefig("graphs/confusion_matrix.png")
+        plt.savefig("models/confusion_matrix.png")
+        plt.close()
 
         # Plot distribution of true vs predicted labels for wrong cases
         wrong_cases = report_df[report_df["TrueLabel"] != report_df["Prediction1"]]
@@ -255,7 +303,8 @@ if __name__ == "__main__":
         plt.xticks(range(10))
         plt.title("Distribution of True vs Predicted Labels for Wrong Cases")
         plt.legend()
-        plt.savefig("graphs/wrong_cases_distribution.png")
+        plt.savefig("models/wrong_cases_distribution.png")
+        plt.close()
 
         # Show images of all wrong cases
         wrong_cases = wrong_cases.sort_values(by=["TrueLabel", "Prediction1"])
@@ -269,17 +318,46 @@ if __name__ == "__main__":
         img_idx = 0
         csv_df = pd.read_csv(csv_path, dtype='float64')
         for index, row in wrong_cases.iterrows():
-            image_row = csv_df.iloc[index]
+            image_index = int(row["ImageIndex"])
+            image_row = csv_df.iloc[image_index]
             image = image_row[1:].to_numpy().reshape(28, 28).astype(np.uint8)
             img_idx += 1
             plt.subplot(n_rows, n_cols, img_idx)
             plt.imshow(image, cmap='gray')
             plt.axis('off')
             plt.subplots_adjust(left=0.1, right=0.95, bottom=0.03, top=0.92, hspace=0.4, wspace=0.1)
-            plt.title(f"T:{int(row['TrueLabel'])}, P:{int(row['Prediction1'])}, {100.0*row['Top1Prob']:.1f}%\n{index}", fontsize=8)
+            plt.title(f"T:{int(row['TrueLabel'])}, P:{int(row['Prediction1'])}, {100.0*row['Top1Prob']:.1f}%\n{image_index}", fontsize=8)
         plt.suptitle("Wrongly Classified Images", fontsize=16)
         plt.tight_layout()
-        plt.savefig("graphs/wrongly_classified_images.png")
+        plt.savefig("models/wrongly_classified_images.png")
+        plt.close()
+
+        # Manually sort through wrong cases
+        if sort_outliers:
+            for index, row in wrong_cases.iterrows():
+                image_index = int(row["ImageIndex"])
+                image_row = csv_df.iloc[image_index]
+                image = image_row[1:].to_numpy().reshape(28, 28).astype(np.uint8)
+                plt.figure()
+                plt.imshow(image, cmap='gray')
+                plt.axis('off')
+                plt.title(f"True: {int(row['TrueLabel'])}, Predicted: {int(row['Prediction1'])} ({100.0*row['Top1Prob']:.2f}%)\nIndex: {image_index}")
+                # Create axes for buttons at the bottom of the figure
+                ax_ignore = plt.axes([0.1, 0.05, 0.25, 0.075])
+                ax_enforce = plt.axes([0.4, 0.05, 0.25, 0.075])
+                ax_next = plt.axes([0.7, 0.05, 0.25, 0.075])
+                
+                but_ignore = Button(ax_ignore, 'Ignore in Training')
+                def ignore(event):
+                    ignore_list.add(index)
+                    plt.close()
+                but_ignore.on_clicked(ignore)
+                but_next = Button(ax_next, 'Next')
+                def next(event):
+                    plt.close()
+                but_next.on_clicked(next)
+                plt.show()
+            save_list_to_file(ignore_list, "data/ignore_list.txt")
 
     elif command == "submit":
         model.load_state_dict(torch.load(model_path))

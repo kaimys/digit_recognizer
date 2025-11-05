@@ -6,6 +6,8 @@
 
 For me, it was an opportunity to learn about PyTorch using real data and experiment with different network layouts. Surprisingly, you can achieve an accuracy of 97.675% with just one hidden layer of 64 neurons. Adding an extra layer (186 and 44 neurons) only improves the accuracy slightly to 97.853%, but with a third layer, the accuracy actually drops again. The standard approach is to use convolutional neural networks (CNNs), which achieved an accuracy of Score: 99,2%, comparable with the latest papers on this topic.
 
+Additional features like sorting out outliers or dropout (yet not implemented) can further improve the performance. By sorting out outliers my model could achieve **99.45%**.
+
 [Kaggle Competition](https://www.kaggle.com/competitions/digit-recognizer)
 
 ## Research
@@ -139,6 +141,31 @@ Kaggle Score: 0.99200
 ```
 
 ![](graphs/loss_graph-cnn-train-augmented-200e.png)
+
+## Outliers
+
+Outliers are images with poor quality because the are mislabeld, have poor handwriting, are corrupted. They can effect model performance
+negativly and you can sort them out with `--sort_outliers`during evaluation of the trainig set.
+
+```
+py ./dr.py train --network cnn --batch_size 60 --epochs 100 --learning_rate 0.1 --data_augment --sort_outliers --split 1:5 ./data/train.csv
+py ./dr.py train --network cnn --batch_size 60 --epochs 100 --learning_rate 0.1 --data_augment --sort_outliers --split 2:5 ./data/train.csv
+py ./dr.py train --network cnn --batch_size 60 --epochs 100 --learning_rate 0.1 --data_augment --sort_outliers --split 3:5 ./data/train.csv
+py ./dr.py train --network cnn --batch_size 60 --epochs 100 --learning_rate 0.1 --data_augment --sort_outliers --split 4:5 ./data/train.csv
+py ./dr.py train --network cnn --batch_size 60 --epochs 100 --learning_rate 0.1 --data_augment --sort_outliers --split 5:5 ./data/train.csv
+```
+
+This splits the trainig set in 5 parts and usses the 1., 2., 3., 4. and 5. for evaluation. Every missclassified image will be shown in a
+popup and you can decide it to put on an ignore list. You have to do this 5 times (depending on your split) to get every outlier.
+
+If train the model with `--sort_outliers` on the full set you can remove the outliers from training.
+
+```
+py .\dr.py train --network cnn --batch_size 60 --epochs 200 --learning_rate 0.1 --data_augment  --sort_outliers .\data\train.csv
+py .\dr.py eval --network cnn .\data\train.csv
+Accuracy: 99.93809523809524%
+Kaggle Score: 0.99450
+```
 
 ## Evaluation
 
